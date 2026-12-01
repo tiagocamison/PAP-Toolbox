@@ -1,6 +1,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import curve_fit
+from scipy.stats import chi2 as chi2_dist
 
 from ._eiv import fit_eiv
 
@@ -44,6 +45,13 @@ def _fit_errors(data, spec, n):
     return arr
 
 
+def _at_bounds(params, bounds):
+    """Numerical active-bound flag; not a confidence-region diagnostic."""
+    lo, hi = (bounds.lb, bounds.ub) if hasattr(bounds, "lb") else bounds
+    return bool(np.any(np.isclose(params, lo, rtol=1e-7, atol=1e-10) |
+                       np.isclose(params, hi, rtol=1e-7, atol=1e-10)))
+
+
 class FitResult:
     """
     Speichert die Ergebnisse eines Curve-Fits und stellt Hilfsfunktionen
@@ -65,6 +73,7 @@ class FitResult:
         self.x_adjusted = self.x_data.copy()
         self._orthogonal_pulls = None
         self.axes = None
+        self.at_bounds = False
 
         if self.y_err is not None:
             residuals = self.y_data - self.func(self.x_data, *self.params)
@@ -73,6 +82,13 @@ class FitResult:
             self.chi2_red = self.chi2 / self.ndof if self.ndof > 0 else np.nan
         else:
             self.chi2, self.ndof, self.chi2_red = np.nan, np.nan, np.nan
+
+    @property
+    def p_value(self):
+        """Asymptotic chi-square goodness of fit; NaN when not applicable."""
+        if self.at_bounds or not np.isfinite(self.chi2) or not np.isfinite(self.ndof) or self.ndof <= 0:
+            return float("nan")
+        return float(chi2_dist.sf(self.chi2, self.ndof))
 
     def evaluate(self, x):
         """Wertet die angefittete Funktion an den Stellen x aus."""
@@ -118,6 +134,7 @@ class FitResult:
         self.plot(ax=top, title=title, ylabel=ylabel, plot_band=plot_band,
                   language=language, **plot_kwargs)
         self.plot_residuals(ax=bottom, standardized=standardized, xlabel=xlabel)
+        bottom.set_yscale('linear')
         top.set_xlabel("")
         fig.tight_layout()
         return top, bottom
@@ -133,6 +150,8 @@ class FitResult:
                 f"Fit-Güte: chi2 = {self.chi2:.2f}, ndof = {self.ndof} "
                 f"-> chi2/ndof = {self.chi2_red:.2f}"
             )
+        if np.isfinite(self.p_value):
+            print(f"p (asymptotisch) = {self.p_value:.4g}")
         print("======================")
 
     def plot(
@@ -153,6 +172,8 @@ class FitResult:
         language="de",
         residuals=False,
         standardized=False,
+        xscale='linear',
+        yscale='linear',
     ):
         """Plot the fit, optionally with a separate residual panel."""
         if residuals or standardized:
@@ -163,6 +184,7 @@ class FitResult:
                 plot_band=plot_band, language=language, data_label=data_label,
                 fit_label=fit_label, color_data=color_data, color_fit=color_fit,
                 plot_fit=plot_fit, extra_points=extra_points, x_lim=x_lim, y_lim=y_lim,
+                xscale=xscale, yscale=yscale,
             )
         if ax is None:
             _, ax = plt.subplots(figsize=(8, 5))
@@ -193,6 +215,8 @@ class FitResult:
             zorder=5,
         )
 
+        ax.set_xscale(xscale)
+        ax.set_yscale(yscale)
         if x_lim is not None:
             ax.set_xlim(x_lim)
         if y_lim is not None:
@@ -200,7 +224,8 @@ class FitResult:
 
         if plot_fit:
             current_xlim = ax.get_xlim()
-            x_smooth = np.linspace(current_xlim[0], current_xlim[1], extra_points)
+            x_smooth = (np.geomspace(*current_xlim, extra_points) if xscale == 'log'
+                        else np.linspace(*current_xlim, extra_points))
             y_smooth = self.evaluate(x_smooth)
             ax.plot(x_smooth, y_smooth, "-", color=color_fit, label=fit_label, zorder=4)
 
@@ -286,6 +311,7 @@ def fit_curve(func, df_or_dict, x_col, y_col, x_err_col=None, y_err_col=None,
         popt, pcov = curve_fit(func, x_data, y_data, **kwargs)
         result = FitResult(func, x_data, y_data, x_err, y_err, popt, pcov)
 
+    result.at_bounds = _at_bounds(result.params, bounds)
     plot_requested = bool(show) if plot is None else bool(plot)
     report_requested = bool(show) if report is None else bool(report)
     if residuals or standardized:

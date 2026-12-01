@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import curve_fit, least_squares
 
-from .fitting import FitResult, fit_curve, _fit_mask
+from .fitting import FitResult, fit_curve, _fit_mask, _at_bounds
 from .latex import format_latex
 
 
@@ -280,6 +280,8 @@ class LinearFitResult(FitResult):
             print(f"chi2 = {self.chi2:.3g}, ndof = {self.ndof}, chi2/ndof = {self.chi2_red:.3g}")
         else:
             print("chi2 nicht definiert (keine Messunsicherheiten oder ndof=0).")
+        if np.isfinite(self.p_value):
+            print(f"p (asymptotisch) = {self.p_value:.4g}")
 
 
 @dataclass(frozen=True)
@@ -439,6 +441,7 @@ def linear_fit(
         errors_in_variables=use_eiv, fit_intercept=fit_intercept,
     )
 
+    result.at_bounds = _at_bounds(result.params, limits)
     plot_requested = bool(show) if plot is None else bool(plot)
     report_requested = bool(show) if report is None else bool(report)
     if (residuals or standardized) and not plot_requested:

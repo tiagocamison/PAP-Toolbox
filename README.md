@@ -210,3 +210,73 @@ auswertbar sein. Wie bei sonstigen nichtlinearen Fits kann die Lösung vom
 Startwert abhängen. Geteilte Systematiken und korrelierte Messfehler werden
 nicht modelliert; Fitbereiche selektieren gemessene x-Werte, begrenzen
 aber nicht die latenten X_i.
+
+
+## Zählstatistik (Radioaktivität und andere Zählexperimente)
+
+```python
+def rate(t, A, lam, B):
+    return A*np.exp(-lam*t) + B
+
+fit = pap.fit_poisson(rate, df, "t", "N", exposure="dt",
+                      p0=[100, 0.01, 2], bounds=(0, np.inf),
+                      show=True, residuals=True)
+```
+
+`fit_poisson` maximiert die Poisson-Likelihood unabhängiger **roher,
+nichtnegativer ganzzahliger** Zählwerte, auch bei N=0. Ohne `exposure`
+liefert das Modell erwartete Counts; mit Messzeit (Skalar, Spalte oder Array)
+liefert es eine Rate, multipliziert mit der jeweiligen Messzeit. In letzterem
+Fall zeigt der Plot Raten; `fit.counts` und `fit.expected_counts` bleiben
+Zählwerte. Bei schnell veränderlichen Raten über die Messzeit ist das Modell
+explizit zu integrieren, nicht einfach am Intervallmittelpunkt auszuwerten.
+
+`fit.deviance` und `fit.deviance_red` ersetzen bei Poisson-Fits das gewöhnliche
+Chi-Quadrat; `fit.pulls` sind signierte Deviance-Residuen. Die Kovarianz
+verwendet die lokale erwartete Fisher-Information (keine Skalierung mit
+reduzierter Deviance). Grenzen können die symmetrische Fehlernäherung
+ungültig machen. `fit.p_value` nutzt die asymptotische Chi-Quadrat-Verteilung:
+für Poisson-Fits nur als grobe Näherung bei allen erwarteten Counts >= 5,
+positiven Freiheitsgraden, endlicher Kovarianz und ohne numerisch aktive
+Grenzen. Sonst NaN. Auch gewöhnliche Fits stellen `p_value` bereit;
+bei EIV/nichtlinearen Fits ist die Kalibrierung näherungsweise.
+
+```python
+comparison = pap.compare_distributions(counts, show=True)
+# oder bereits aggregierte Histogrammdaten:
+comparison = pap.compare_distributions(k, frequencies=frequency)
+rate, drate = pap.count_rate(N, t)
+net, dnet, cov = pap.subtract_background(N, t, N_bg, t_bg, return_cov=True)
+low, high = pap.poisson_interval(N)  # Garwood-Intervall für den Erwartungswert
+```
+
+Der Verteilungsvergleich nutzt Poisson- und kontinuitätskorrigierte
+Normal-Binwahrscheinlichkeiten mit Randklassen inklusive Tails. Die
+Normalparameter sind Momentenschätzer (MLE-Varianz mit Nenner n); der
+ausgegebene Pearson-Test mit zusammengelegten Klassen (Erwartungswert >= 5)
+ist eine näherungsweise Diagnose, keine exakt kalibrierte Testentscheidung.
+`count_rate` und `subtract_background` verwenden die Plug-in-Varianz N
+(bei N=0 ist dies **kein** aussagekräftiges Konfidenzintervall).
+Die Untergrundkorrektur berücksichtigt eine gemeinsame unabhängige
+Untergrundmessung in der optionalen Kovarianzmatrix. Negative Netto-Raten
+sind zulässig, aber nicht als Counts für `fit_poisson`. Für einen
+Poisson-Fit sollte der Untergrund im Erwartungswert modelliert werden.
+Die vorhandene `fit_curve`-Schnittstelle nimmt diese Kovarianzmatrix
+noch nicht als Gewichtsmatrix entgegen.
+
+```python
+# Allgemeines integriertes Modell, hier für gleich lange Zeitfenster dt:
+def expected_counts(t, A, lam, B):
+    return pap.integrate_model(rate, t-dt/2, t+dt/2, A, lam, B)
+
+fit = pap.fit_poisson(expected_counts, df, "t", "N",
+                      p0=[100, .01, 2], bounds=(0, np.inf))
+fit.plot(yscale="log", residuals=True, standardized=True)
+```
+
+`integrate_model` verwendet Gauss-Legendre-Quadratur für vektorisierte
+Modelle (bei schnellen Änderungen die Quadraturordnung erhöhen und
+Konvergenz prüfen). Logarithmische Achsen `xscale` und `yscale`
+sind auch bei gewöhnlichen Fits verfügbar. Residuen bleiben auf
+linearer y-Skala; null Counts sind auf logarithmischen Achsen nicht
+darstellbar, gehen aber unverändert in den Fit ein.

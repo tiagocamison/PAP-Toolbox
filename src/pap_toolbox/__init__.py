@@ -1,5 +1,7 @@
 """PAP Toolbox public API."""
 
+from .counting import (fit_poisson, compare_distributions, count_rate,
+                       subtract_background, poisson_interval, integrate_model)
 from .device_errors import err_analog, err_digital
 from .fitting import FitResult, fit_curve, min_max_slope
 from .latex import export_pap_table, format_latex, format_separate, v_format_latex
@@ -15,6 +17,12 @@ from .rounding import (
 from .statistics import series_stats, weighted_mean
 
 __all__ = [
+    "fit_poisson",
+    "compare_distributions",
+    "count_rate",
+    "subtract_background",
+    "poisson_interval",
+    "integrate_model",
     "ErrorPropagator",
     "FitResult",
     "LinearFitResult",
